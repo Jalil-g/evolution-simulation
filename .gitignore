@@ -16,3 +16,6 @@ dist/
 
 # OS / editor
 .DS_Store
+
+# Impeccable design-hook cache (local)
+.impeccable/hook.cache.json
