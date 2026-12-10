@@ -1,7 +1,7 @@
 {
-  "name": "frontend",
+  "name": "evolution-simulation-frontend",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,12 +10,15 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@astryxdesign/core": "0.7.22",
+    "@astryxdesign/theme-neutral": "0.7.22",
     "@splinetool/react-spline": "^4.1.0",
-    "axios": "^1.12.2",
+    "@stylexjs/stylex": "0.19.2",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },
   "devDependencies": {
+    "@astryxdesign/cli": "0.7.22",
     "@eslint/js": "^9.36.0",
     "@types/react": "^19.1.16",
     "@types/react-dom": "^19.1.9",
