@@ -1,3 +1,4 @@
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { FileInput } from '@astryxdesign/core/FileInput';
@@ -45,6 +46,8 @@ function fileDescription(check) {
  */
 export default function RunPanel({ file, check, onFile, onSample, sampleLoading, params, onParams, running, onRun }) {
   const { generations, selection, locus, seed } = params;
+  // Equal-width segments truncate "Deleterious" on phones; let them hug there.
+  const narrow = useMediaQuery('(max-width: 480px)');
   const info = check.state === 'ok' ? check.info : null;
   const set = (patch) => onParams({ ...params, ...patch });
   const ready = Boolean(info) && !running;
@@ -150,7 +153,7 @@ export default function RunPanel({ file, check, onFile, onSample, sampleLoading,
               value={selection}
               onChange={(v) => set({ selection: v })}
               isDisabled={running}
-              layout="fill"
+              layout={narrow ? 'hug' : 'fill'}
             >
               {Object.entries(MODELS).map(([value, m]) => (
                 <SegmentedControlItem key={value} value={value} label={m.label} />
