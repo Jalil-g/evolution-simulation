@@ -7,6 +7,7 @@ import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Text } from '@astryxdesign/core/Text';
+import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { VStack } from '@astryxdesign/core/VStack';
 import RunPanel from './components/RunPanel';
 import Results from './components/Results';
@@ -30,11 +31,12 @@ function useDelayed(active, ms = 250) {
   return active && late;
 }
 
-function ServerDownBanner({ message }) {
+function ServerDownBanner({ message, onRetry, isRetrying }) {
   return (
     <Banner
       status="error"
       title="The simulation server is not reachable"
+      endContent={onRetry && <Button label="Retry" size="sm" onClick={onRetry} isLoading={isRetrying} />}
       description={
         <Text>
           {message} Start it from <Code>backend/</Code> with <Code>uvicorn main:app</Code>, or set{' '}
@@ -72,33 +74,46 @@ export default function App() {
       const info = await inspectFile(f, controller.signal);
       setCheck({ state: 'ok', info });
       setParams((p) => ({ ...p, locus: p.locus < info.loci.length ? p.locus : 0 }));
+      return true;
     } catch (err) {
-      if (err.name === 'AbortError') return;
+      if (err.name === 'AbortError') return false;
       setCheck({ state: 'error', message: err.message, kind: err.kind });
+      return false;
     }
   }, []);
 
+  /** Load the bundled sample; returns the File when the server accepted it. */
   const loadSample = useCallback(async () => {
     setSampleLoading(true);
     try {
       const { default: text } = await import('../../backend/examples/sample.vcf?raw');
-      await chooseFile(new File([text], 'sample.vcf', { type: 'text/plain' }));
+      const sample = new File([text], 'sample.vcf', { type: 'text/plain' });
+      return (await chooseFile(sample)) ? sample : null;
     } finally {
       setSampleLoading(false);
     }
   }, [chooseFile]);
 
-  const runSimulation = useCallback(async () => {
+  const runSimulation = useCallback(async (fileOverride) => {
+    const runFile = fileOverride instanceof File ? fileOverride : file;
     setRun((r) => ({ ...r, state: 'running', error: null }));
     try {
-      const result = await simulate({ file, ...params });
-      setRun({ state: 'done', result, error: null });
+      const result = await simulate({ ...params, file: runFile });
+      setRun({ state: 'done', result, error: null, file: runFile });
       requestAnimationFrame(() => resultsRef.current?.focus({ preventScroll: false }));
     } catch (err) {
       const error = err instanceof ApiError ? err : new ApiError(String(err?.message ?? err));
       setRun((r) => ({ ...r, state: 'error', error }));
     }
   }, [file, params]);
+
+  const runSample = useCallback(async () => {
+    const sample = await loadSample();
+    if (sample) await runSimulation(sample);
+  }, [loadSample, runSimulation]);
+
+  const resultIsForOtherFile = run.result && run.file !== file;
+  const staleNote = resultIsForOtherFile && !running ? `Showing the last run, on ${run.result.file}.` : null;
 
   const serverDown =
     (check.state === 'error' && check.kind === 'network') || (run.state === 'error' && run.error.kind === 'network');
@@ -119,7 +134,19 @@ export default function App() {
 
         <section className="workspace">
           <VStack gap={3} className="controls">
-            {serverDown && <ServerDownBanner message={`No answer from ${API_URL}.`} />}
+            {serverDown && (
+              <ServerDownBanner
+                message={`No answer from ${API_URL}.`}
+                isRetrying={check.state === 'checking' || running}
+                onRetry={
+                  check.state === 'error' && check.kind === 'network'
+                    ? () => chooseFile(file)
+                    : run.state === 'error'
+                      ? () => runSimulation()
+                      : undefined
+                }
+              />
+            )}
             <RunPanel
               file={file}
               check={check}
@@ -129,18 +156,22 @@ export default function App() {
               params={params}
               onParams={setParams}
               running={running}
-              onRun={runSimulation}
+              onRun={() => runSimulation()}
             />
           </VStack>
 
-          <VStack gap={3} className="output" ref={resultsRef} tabIndex={-1} aria-live="polite" aria-label="Results">
+          <VStack gap={3} className="output" ref={resultsRef} tabIndex={-1} aria-label="Results">
+            <VisuallyHidden>
+              <span role="status">{running ? 'Simulating…' : run.state === 'done' ? 'Run finished. Results below.' : ''}</span>
+            </VisuallyHidden>
             {run.state === 'error' && run.error.kind !== 'network' && (
               <Banner status="error" title="The run did not complete" description={run.error.message} collapsible={false} />
             )}
             {run.result ? (
               <Results
                 result={run.result}
-                isStale={running}
+                isStale={running || Boolean(staleNote)}
+                staleNote={staleNote}
                 onReuseSeed={(seed) => setParams((p) => ({ ...p, seed }))}
               />
             ) : showSkeleton ? (
@@ -160,7 +191,7 @@ export default function App() {
                     description="A chart of every SNP’s ALT allele frequency, generation by generation, with the SNP under selection highlighted, then a table of where each one ended up."
                     actions={
                       !file && (
-                        <Button label="Run the sample" variant="secondary" onClick={loadSample} isLoading={sampleLoading} />
+                        <Button label="Run the sample" variant="primary" onClick={runSample} isLoading={sampleLoading} />
                       )
                     }
                   />
@@ -176,7 +207,7 @@ export default function App() {
             selfing; one crossover per gamete, ignoring position; no mutation. Selection acts on one SNP.
           </Text>
           <Text type="supporting" color="secondary" display="block">
-            3D DNA scene made with Spline. Hidden for reduced motion and on small screens.
+            3D DNA scene made with Spline.
           </Text>
         </footer>
       </main>

@@ -133,7 +133,7 @@
   transition: opacity 200ms ease-out;
 }
 
-.results.is-stale {
+.results.is-stale > :not(:first-child) {
   opacity: 0.55;
 }
 
@@ -154,6 +154,14 @@
 .swatch-selected {
   background: var(--chart-selected);
   height: 4px;
+}
+
+.swatch-fixed {
+  background: color-mix(in oklab, var(--color-icon-success) 70%, transparent);
+}
+
+.swatch-lost {
+  background: color-mix(in oklab, var(--color-icon-error) 70%, transparent);
 }
 
 .swatch-other {
@@ -201,6 +209,14 @@
 .chart-lines path {
   stroke: var(--chart-line);
   stroke-width: 1.25;
+}
+
+.chart-lines path[data-end='fixed'] {
+  stroke: color-mix(in oklab, var(--color-icon-success) 50%, transparent);
+}
+
+.chart-lines path[data-end='lost'] {
+  stroke: color-mix(in oklab, var(--color-icon-error) 45%, transparent);
 }
 
 .chart-line-focused {

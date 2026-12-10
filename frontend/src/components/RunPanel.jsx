@@ -3,7 +3,6 @@ import { Card } from '@astryxdesign/core/Card';
 import { FileInput } from '@astryxdesign/core/FileInput';
 import { FormLayout } from '@astryxdesign/core/FormLayout';
 import { HStack } from '@astryxdesign/core/HStack';
-import { Icon } from '@astryxdesign/core/Icon';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -15,10 +14,11 @@ import { MODELS, pct } from '../lib/results';
 export const MAX_GENERATIONS = 2000;
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
-const GENERATION_MARKS = [1, 500, 1000, 1500, 2000].map((value) => ({ value, label: value.toLocaleString() }));
+const GENERATION_MARKS = [500, 1000, 1500, 2000].map((value) => ({ value, label: value.toLocaleString() }));
 
 function fileStatus(check) {
-  if (check.state === 'error') return { type: 'error', message: check.message };
+  // An unreachable server is reported once, in the page banner, not as a file problem.
+  if (check.state === 'error' && check.kind !== 'network') return { type: 'error', message: check.message };
   if (check.state === 'ok' && check.info.sites_dropped > 0) {
     const n = check.info.sites_dropped;
     return {
@@ -31,6 +31,7 @@ function fileStatus(check) {
 
 function fileDescription(check) {
   if (check.state === 'checking') return 'Reading the file…';
+  if (check.state === 'error' && check.kind === 'network') return 'Not checked yet: the server is not reachable.';
   if (check.state === 'ok') {
     const { population_size: n, loci } = check.info;
     return `${n.toLocaleString()} individuals × ${loci.length.toLocaleString()} SNPs`;
@@ -62,7 +63,9 @@ export default function RunPanel({ file, check, onFile, onSample, sampleLoading,
     : check.state === 'checking'
       ? 'Checking the file…'
       : check.state === 'error'
-        ? 'Fix the file problem above to run.'
+        ? check.kind === 'network'
+          ? 'Start the server, then press Retry above.'
+          : 'Fix the file problem above to run.'
         : selection === 'neutral'
           ? `Neutral drift across all ${info.loci.length} SNPs of ${info.population_size} individuals.`
           : `${MODELS[selection].label} selection on ${target}, across ${info.population_size} individuals.`;
@@ -95,7 +98,6 @@ export default function RunPanel({ file, check, onFile, onSample, sampleLoading,
                 label="Try the sample file"
                 variant="ghost"
                 size="sm"
-                icon={<Icon icon="upload" />}
                 onClick={onSample}
                 isLoading={sampleLoading}
                 isDisabled={running}

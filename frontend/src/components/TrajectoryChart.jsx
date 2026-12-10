@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
-const M = { top: 12, right: 16, bottom: 36, left: 44 };
+const M = { top: 12, right: 16, bottom: 36, left: 56 };
 
 /** Track the rendered width so labels keep their real pixel size at any width. */
 function useWidth(ref, fallback) {
@@ -31,6 +31,7 @@ function niceTicks(max, count) {
  * table) is drawn emphasised too.
  */
 export default function TrajectoryChart({ generations, trajectory, loci, selected, focused }) {
+  const finals = trajectory[trajectory.length - 1];
   const svgRef = useRef(null);
   const W = useWidth(svgRef, 720);
   const H = W < 520 ? 220 : 300;
@@ -92,10 +93,21 @@ export default function TrajectoryChart({ generations, trajectory, loci, selecte
         <text className="chart-axis-label" x={M.left + IW / 2} y={H - 2} textAnchor="middle">
           Generation
         </text>
+        <text
+          className="chart-axis-label"
+          transform={`translate(12 ${M.top + IH / 2}) rotate(-90)`}
+          textAnchor="middle"
+        >
+          ALT allele frequency
+        </text>
       </g>
 
       <g className="chart-lines" aria-hidden="true">
-        {paths.map((d, j) => (emphasis.includes(j) ? null : <path key={j} d={d} />))}
+        {paths.map((d, j) =>
+          emphasis.includes(j) ? null : (
+            <path key={j} d={d} data-end={finals[j] >= 1 ? 'fixed' : finals[j] <= 0 ? 'lost' : undefined} />
+          ),
+        )}
       </g>
       {emphasis.map((j) => (
         <path

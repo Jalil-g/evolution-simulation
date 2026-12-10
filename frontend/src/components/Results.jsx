@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
@@ -39,8 +40,9 @@ function useRowFocusPlugin(setFocused) {
         ...props,
         htmlProps: {
           ...props.htmlProps,
-          onMouseEnter: () => setFocused(item.index),
-          onMouseLeave: () => setFocused(null),
+          // Mouse and keyboard only: on touch a 'hover' would stick.
+          onPointerEnter: (e) => e.pointerType === 'mouse' && setFocused(item.index),
+          onPointerLeave: () => setFocused(null),
           onFocus: () => setFocused(item.index),
           onBlur: () => setFocused(null),
         },
@@ -50,7 +52,7 @@ function useRowFocusPlugin(setFocused) {
   );
 }
 
-export default function Results({ result, isStale, onReuseSeed }) {
+export default function Results({ result, isStale, staleNote, onReuseSeed }) {
   const { rows, counts } = useMemo(() => summarize(result), [result]);
   const [focused, setFocused] = useState(null);
   const { sortedData, sortConfig } = useTableSortableState({ data: rows });
@@ -65,18 +67,40 @@ export default function Results({ result, isStale, onReuseSeed }) {
         key: 'id',
         header: 'SNP',
         sortable: true,
-        width: proportional(2, { minWidth: 104 }),
+        width: narrow ? proportional(1, { minWidth: 112 }) : proportional(2, { minWidth: 88 }),
         renderCell: (r) => (
           <HStack gap={1.5} align="center">
             {r.index === selected && <span className="swatch swatch-selected" aria-hidden="true" />}
             <Text weight={r.index === selected ? 'semibold' : undefined}>{r.id}</Text>
-            {r.index === selected && <Text type="supporting" color="secondary">selected</Text>}
+            {r.index === selected && !narrow && (
+              <Text type="supporting" color="secondary">
+                selected
+              </Text>
+            )}
           </HStack>
         ),
       },
       { key: 'pos', header: 'Position', sortable: true, align: 'end', width: proportional(1, { minWidth: 104 }), renderCell: (r) => <Text hasTabularNumbers>{r.pos?.toLocaleString() ?? '–'}</Text> },
       { key: 'start', header: 'Start', sortable: true, align: 'end', width: proportional(1, { minWidth: 64 }), renderCell: (r) => <Text hasTabularNumbers>{pct(r.start)}</Text> },
       { key: 'final', header: 'Final', sortable: true, align: 'end', width: proportional(1, { minWidth: 64 }), renderCell: (r) => <Text hasTabularNumbers>{pct(r.final)}</Text> },
+      {
+        // Phone-only column: frequencies over the outcome, so nothing wraps mid-word.
+        key: 'span',
+        header: 'Result',
+        sortable: { sortKey: 'final' },
+        width: proportional(1.4, { minWidth: 136 }),
+        renderCell: (r) => (
+          <VStack gap={0.5}>
+            <Text hasTabularNumbers>{`${pct(r.start)} → ${pct(r.final)}`}</Text>
+            <HStack gap={1.5} align="center">
+              <StatusDot variant={OUTCOME_DOT[r.outcome]} label={OUTCOME_LABEL[r.outcome]} />
+              <Text type="supporting" color="secondary">
+                {OUTCOME_LABEL[r.outcome]}
+              </Text>
+            </HStack>
+          </VStack>
+        ),
+      },
       { key: 'change', header: 'Change', sortable: true, align: 'end', width: proportional(1, { minWidth: 104 }), renderCell: (r) => <Text hasTabularNumbers>{signedPct(r.change)}</Text> },
       {
         key: 'outcome',
@@ -91,11 +115,13 @@ export default function Results({ result, isStale, onReuseSeed }) {
         ),
       },
     ],
-    [selected],
+    [selected, narrow],
   );
-  // Phones keep the columns that answer "what happened": drop position and change.
+  // Phones get two columns that answer "what happened"; wider screens get
+  // separate start, final and change columns plus position.
   const visibleColumns = useMemo(
-    () => (narrow ? columns.filter((c) => c.key !== 'pos' && c.key !== 'change') : columns),
+    () =>
+      columns.filter((c) => (narrow ? ['id', 'span'].includes(c.key) : c.key !== 'span')),
     [columns, narrow],
   );
 
@@ -103,7 +129,8 @@ export default function Results({ result, isStale, onReuseSeed }) {
 
   return (
     <Card padding={5}>
-      <VStack gap={5} className={isStale ? 'results is-stale' : 'results'} aria-busy={isStale}>
+      <VStack gap={5} className={isStale ? 'results is-stale' : 'results'}>
+        {staleNote && <Banner status="info" title={staleNote} collapsible={false} />}
         <VStack gap={2}>
           <Heading level={2} textWrap="balance">
             {headline(result, rows, counts)}
@@ -136,13 +163,27 @@ export default function Results({ result, isStale, onReuseSeed }) {
               </HStack>
             )}
             <HStack gap={1.5} align="center">
+              <span className="swatch swatch-fixed" aria-hidden="true" />
+              <Text type="supporting" color="secondary">Ended fixed</Text>
+            </HStack>
+            <HStack gap={1.5} align="center">
+              <span className="swatch swatch-lost" aria-hidden="true" />
+              <Text type="supporting" color="secondary">Ended lost</Text>
+            </HStack>
+            <HStack gap={1.5} align="center">
               <span className="swatch swatch-other" aria-hidden="true" />
               <Text type="supporting" color="secondary">
-                {selected != null ? 'Other SNPs (drift only)' : 'Each SNP'} · hover a table row to trace one
+                {selected != null ? 'Other SNPs (drift only)' : 'Each SNP'}
               </Text>
             </HStack>
           </HStack>
         </VStack>
+
+        <Text type="supporting" color="secondary" display="block" textWrap="pretty">
+          Each line is one SNP: the share of all chromosomes carrying its ALT allele. A SNP is fixed when that share
+          reaches 100% and lost at 0%; with no mutation it then stays there. Point at or tab to a row in the table to
+          trace that SNP.
+        </Text>
 
         <MetadataList columns="multi" title={<Heading level={3}>Run</Heading>}>
           <MetadataListItem label="File">{result.file}</MetadataListItem>

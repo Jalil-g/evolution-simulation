@@ -27,7 +27,8 @@ export function summarize(result) {
   return { rows, counts };
 }
 
-export const pct = (f) => `${(f * 100).toFixed(f > 0 && f < 0.01 ? 1 : 0)}%`;
+/** Percent with no false 0% or 100%: values just inside (0, 1) keep a decimal. */
+export const pct = (f) => `${(f * 100).toFixed((f > 0 && f < 0.01) || (f > 0.99 && f < 1) ? 1 : 0)}%`;
 
 export function headline(result, rows, counts) {
   const gens = `${result.generations.toLocaleString()} generation${result.generations === 1 ? '' : 's'}`;
