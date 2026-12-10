@@ -1,15 +1,38 @@
-import os
+"""FastAPI app: HTTP endpoints around the model in simulation.py."""
 
-from fastapi import FastAPI, UploadFile, File, Form
-from fastapi.middleware.cors import CORSMiddleware
+from __future__ import annotations
+
+import os
+from enum import Enum
+
 import numpy as np
-import random
-import pandas as pd
-from io import StringIO
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from simulation import (
+    MAX_CELLS,
+    MAX_GENERATIONS,
+    VcfData,
+    VcfError,
+    decode_upload,
+    evolve,
+    new_seed,
+    parse_vcf,
+)
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
+
+class Selection(str, Enum):
+    neutral = "neutral"
+    beneficial = "beneficial"
+    deleterious = "deleterious"
+
 
 app = FastAPI(title="DNA Evolution Simulator API")
 
-# Origins allowed to call the API from a browser (comma-separated).
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -22,137 +45,88 @@ app.add_middleware(
 )
 
 
-# ---- Data Classes ----
-class Individual:
-    def __init__(self, maternal, paternal):
-        self.maternal = maternal
-        self.paternal = paternal
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Flatten FastAPI's validation errors into one readable `detail` string."""
+    parts = []
+    for err in exc.errors():
+        name = next((str(p) for p in reversed(err.get("loc", ())) if p not in ("body", "form")), "")
+        parts.append(f"{name}: {err.get('msg', 'invalid value')}" if name else err.get("msg", ""))
+    return JSONResponse(status_code=422, content={"detail": "; ".join(parts) or "Invalid request."})
 
 
-# ---- Genetic Functions ----
-def recombine(chrom1, chrom2):
-    """Perform one crossover between two chromosomes."""
-    L = len(chrom1)
-    k = random.randint(0, L - 1)
-    if random.random() < 0.5:
-        return chrom1[:k + 1] + chrom2[k + 1:]
-    else:
-        return chrom2[:k + 1] + chrom1[k + 1:]
+def _load_upload(file: UploadFile) -> VcfData:
+    raw = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, f"The file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.")
+    try:
+        data = parse_vcf(decode_upload(raw))
+    except VcfError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    cells = data.population_size * data.num_loci
+    if cells > MAX_CELLS:
+        raise HTTPException(
+            400,
+            f"The file has {data.population_size:,} individuals x {data.num_loci:,} SNPs "
+            f"= {cells:,} genotypes; the limit is {MAX_CELLS:,}.",
+        )
+    return data
 
 
-def reproduce(mother, father):
-    """Generate one offspring from two parents with recombination."""
-    maternal_chrom = recombine(mother.maternal, mother.paternal)
-    paternal_chrom = recombine(father.maternal, father.paternal)
-    return Individual(maternal_chrom, paternal_chrom)
-
-
-def read_vcf_file(vcf_content: str):
-    """Parse a minimal VCF (tab-delimited) into a list of Individuals."""
-    lines = [l for l in vcf_content.splitlines() if not l.startswith("##")]
-    df = pd.read_csv(StringIO("\n".join(lines)), sep="\t")
-    ind_cols = [col for col in df.columns if col.startswith("IND")]
-
-    individuals = []
-    for ind in ind_cols:
-        maternal, paternal = [], []
-        for gt in df[ind]:
-            gt = str(gt)
-            if "|" in gt:
-                a, b = gt.split("|")
-            elif "/" in gt:
-                a, b = gt.split("/")
-            else:
-                continue
-            maternal.append(int(a))
-            paternal.append(int(b))
-        individuals.append(Individual(maternal, paternal))
-    return individuals
-
-
-# ---- Fitness Functions ----
-def fitness_neutral(ind):
-    return 1.0
-
-
-def fitness_snp_beneficial(ind, locus=0, w_het=1.5, w_hom=2.0):
-    geno = ind.maternal[locus] + ind.paternal[locus]
-    if geno == 1:
-        return w_het
-    elif geno == 2:
-        return w_hom
-    return 1.0
-
-
-def fitness_snp_deleterious(ind, locus=0, w_het=0.9, w_hom=0.8):
-    geno = ind.maternal[locus] + ind.paternal[locus]
-    if geno == 1:
-        return w_het
-    elif geno == 2:
-        return w_hom
-    return 1.0
-
-
-def evolve_population(pop, generations, fitness_func):
-    """Evolve population across generations with selection."""
-    N = len(pop)
-    for _ in range(generations):
-        fits = np.array([fitness_func(ind) for ind in pop])
-        new_pop = []
-        for _ in range(N):
-            p1 = np.random.choice(range(N), p=fits / fits.sum())
-            probs2 = np.copy(fits)
-            probs2[p1] = 0
-            probs2 /= probs2.sum()
-            p2 = np.random.choice(range(N), p=probs2)
-            new_pop.append(reproduce(pop[p1], pop[p2]))
-        pop = new_pop
-    return pop
-
-
-def allele_frequencies(pop):
-    """Compute allele frequency per SNP."""
-    N = len(pop)
-    L = len(pop[0].maternal)
-    total_alt = np.zeros(L)
-    for ind in pop:
-        total_alt += np.array(ind.maternal) + np.array(ind.paternal)
-    return (total_alt / (2 * N)).tolist()
-
-
-# ---- API Endpoints ----
-@app.post("/simulate_file")
-async def simulate_from_vcf(
-    file: UploadFile = File(...),
-    generations: int = Form(10),
-    selection: str = Form("neutral")  # neutral | beneficial | deleterious
-):
-    """Run simulation using uploaded VCF data."""
-    content = (await file.read()).decode("utf-8")
-    population = read_vcf_file(content)
-
-    # Select fitness model
-    if selection == "neutral":
-        fitness_func = fitness_neutral
-    elif selection == "beneficial":
-        fitness_func = fitness_snp_beneficial
-    elif selection == "deleterious":
-        fitness_func = fitness_snp_deleterious
-    else:
-        return {"error": "Invalid selection type."}
-
-    evolved = evolve_population(population, generations, fitness_func)
-    freqs = allele_frequencies(evolved)
-
+def _file_summary(data: VcfData) -> dict:
     return {
-        "file": file.filename,
-        "selection_model": selection,
-        "generations": generations,
-        "final_frequencies": freqs,
-        "mean_frequency": float(np.mean(freqs))
+        "population_size": data.population_size,
+        "loci": data.loci,
+        "sites_dropped": data.sites_dropped,
+        "drop_reasons": data.drop_reasons,
     }
 
 
 @app.get("/")
 def root():
-    return {"message": "DNA Evolution Simulator backend with VCF upload and selection is running!"}
+    return {"message": "DNA Evolution Simulator API is running.", "docs": "/docs"}
+
+
+@app.post("/inspect_file")
+def inspect_file(file: UploadFile = File(...)):
+    """Parse a VCF without simulating: report individuals, usable SNPs and dropped sites."""
+    data = _load_upload(file)
+    return {"file": file.filename, **_file_summary(data)}
+
+
+# Plain `def`, so FastAPI runs it in a worker thread and a long run does not
+# block other requests.
+@app.post("/simulate_file")
+def simulate_file(
+    file: UploadFile = File(...),
+    generations: int = Form(10, ge=1, le=MAX_GENERATIONS),
+    selection: Selection = Form(Selection.neutral),
+    locus: int = Form(0, ge=0),
+    seed: int | None = Form(None, ge=0, le=2**32 - 1),
+):
+    """Run the simulation on an uploaded VCF and return per-generation frequencies."""
+    data = _load_upload(file)
+    if locus >= data.num_loci:
+        raise HTTPException(
+            400,
+            f"locus {locus} is out of range: the file has {data.num_loci} usable SNPs "
+            f"(indices 0 to {data.num_loci - 1}).",
+        )
+    if seed is None:
+        seed = new_seed()
+
+    result = evolve(data.genotypes, generations, selection.value, locus, seed)
+    final = result.trajectory[-1]
+
+    return {
+        "file": file.filename,
+        "selection_model": selection.value,
+        "selected_locus": locus if selection is not Selection.neutral else None,
+        "generations": generations,
+        "seed": seed,
+        **_file_summary(data),
+        "generation_index": result.generation_index,
+        "trajectory": np.round(result.trajectory, 4).tolist(),
+        "final_frequencies": np.round(final, 4).tolist(),
+        "mean_frequency": round(float(final.mean()), 4),
+    }
