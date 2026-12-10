@@ -85,7 +85,6 @@ export default function RunPanel({ file, check, onFile, onSample, sampleLoading,
               label="Genotype file (VCF)"
               mode="dropzone"
               accept=".vcf,.txt,text/plain"
-              maxSize={MAX_FILE_BYTES}
               value={file}
               onChange={(f) => onFile(Array.isArray(f) ? f[0] ?? null : f)}
               description={fileDescription(check)}

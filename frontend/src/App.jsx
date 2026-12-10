@@ -9,7 +9,7 @@ import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Text } from '@astryxdesign/core/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { VStack } from '@astryxdesign/core/VStack';
-import RunPanel from './components/RunPanel';
+import RunPanel, { MAX_FILE_BYTES } from './components/RunPanel';
 import Results from './components/Results';
 import SceneBackdrop from './components/SceneBackdrop';
 import { API_URL, ApiError, inspectFile, simulate } from './api';
@@ -66,6 +66,11 @@ export default function App() {
     if (!f) {
       setCheck({ state: 'idle' });
       return;
+    }
+    if (f.size > MAX_FILE_BYTES) {
+      const mb = (f.size / (1024 * 1024)).toFixed(1);
+      setCheck({ state: 'error', message: `This file is ${mb} MB; the limit is 10 MB.` });
+      return false;
     }
     const controller = new AbortController();
     inspectAbort.current = controller;
