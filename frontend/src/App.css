@@ -83,7 +83,7 @@
 /* Before the first run the output column stays light so the scene shows. */
 .empty-hint {
   max-width: 34rem;
-  border-radius: var(--radius-4, 16px);
+  border-radius: var(--radius-container);
   background: color-mix(in oklab, var(--color-background-body) 72%, transparent);
   backdrop-filter: blur(12px);
 }
@@ -140,7 +140,7 @@
 .table-scroll {
   max-height: 26rem;
   overflow: auto;
-  border-radius: var(--radius-2, 8px);
+  border-radius: var(--radius-inner);
 }
 
 .swatch {
@@ -148,7 +148,7 @@
   flex: none;
   width: 14px;
   height: 3px;
-  border-radius: 2px;
+  border-radius: var(--radius-full);
 }
 
 .swatch-selected {
