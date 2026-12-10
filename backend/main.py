@@ -16,6 +16,7 @@ from simulation import (
     MAX_GENERATIONS,
     VcfData,
     VcfError,
+    allele_frequencies,
     decode_upload,
     evolve,
     new_seed,
@@ -91,7 +92,12 @@ def root():
 def inspect_file(file: UploadFile = File(...)):
     """Parse a VCF without simulating: report individuals, usable SNPs and dropped sites."""
     data = _load_upload(file)
-    return {"file": file.filename, **_file_summary(data)}
+    initial = allele_frequencies(data.genotypes)
+    return {
+        "file": file.filename,
+        **_file_summary(data),
+        "initial_frequencies": np.round(initial, 4).tolist(),
+    }
 
 
 # Plain `def`, so FastAPI runs it in a worker thread and a long run does not

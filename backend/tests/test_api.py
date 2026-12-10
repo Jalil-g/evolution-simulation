@@ -67,7 +67,10 @@ def test_long_run_is_downsampled():
 def test_inspect_file():
     r = post(path="/inspect_file")
     assert r.status_code == 200
-    assert r.json()["population_size"] == 100 and len(r.json()["loci"]) == 50
+    body = r.json()
+    assert body["population_size"] == 100 and len(body["loci"]) == 50
+    assert len(body["initial_frequencies"]) == 50
+    assert body["initial_frequencies"][0] < 0.2  # snp_001 starts rare
 
 
 def test_dropped_sites_reported():
