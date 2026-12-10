@@ -1,11 +1,25 @@
+import os
+
 from fastapi import FastAPI, UploadFile, File, Form
-from pydantic import BaseModel
+from fastapi.middleware.cors import CORSMiddleware
 import numpy as np
 import random
 import pandas as pd
 from io import StringIO
 
 app = FastAPI(title="DNA Evolution Simulator API")
+
+# Origins allowed to call the API from a browser (comma-separated).
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        o.strip()
+        for o in os.environ.get("ALLOWED_ORIGINS", "http://localhost:5173").split(",")
+        if o.strip()
+    ],
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
 
 
 # ---- Data Classes ----
